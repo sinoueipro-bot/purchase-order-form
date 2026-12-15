@@ -49,6 +49,10 @@ var NEW_FLOW = false;
 // ★ 画面承認用のパスワード（メール承認は不要。画面UI経由の承認のみ要求）
 // 変更したい場合はここを書き換えてGASを再デプロイ
 var APPROVAL_PASSWORD = 'ipro1234';
+// ★ 2026-12-15: 画面(一覧の「✅承認」)からの承認でパスワードを求めるか。井上さん「一旦パスワードなしでもよい」→ false。
+//   戻すときは true にして clasp 再デプロイ（index.html 側の APPROVE_REQUIRE_PASSWORD も true に揃える）。
+//   ※ 管理用API(backfillStock / recomputeTotals 等)の pw チェックはこのフラグと無関係にそのまま残る。
+var UI_APPROVAL_REQUIRE_PASSWORD = false;
 
 // テンプレート名候補（複数名前でも探す。先頭から順にヒットしたものを使用）
 var PO_TEMPLATE_CANDIDATES = ['発注書(テンプレート)', '発注書（テンプレート）', 'テンプレート', '発注書テンプレート', '発注テンプレート'];
@@ -584,8 +588,11 @@ function doGet(e) {
 // 画面UI承認は誰でもアクセスできる公開ページなのでパスワード必須
 function approveOrderByUI(id, password) {
   // パスワード検証（GAS側で必ず実施。クライアント側だけだと開発者ツールで回避可能）
-  if (!password) return { success: false, error: 'パスワードが必要です' };
-  if (password !== APPROVAL_PASSWORD) return { success: false, error: 'パスワードが違います' };
+  // 2026-12-15: UI_APPROVAL_REQUIRE_PASSWORD=false の間はパスワード不要（井上さん指示）
+  if (UI_APPROVAL_REQUIRE_PASSWORD) {
+    if (!password) return { success: false, error: 'パスワードが必要です' };
+    if (password !== APPROVAL_PASSWORD) return { success: false, error: 'パスワードが違います' };
+  }
   if (!id) return { success: false, error: 'IDが必要です' };
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();

@@ -214,6 +214,7 @@ textarea { resize: vertical; min-height: 60px; }
 
 .toast { display: none; position: fixed; top: 80px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 8px; font-size: 14px; z-index: 300; font-weight: 600; }
 .toast.show { display: block; animation: fadeInOut 3s ease; }
+.toast.show.error { animation-duration: 7s; } /* 2026-12-15: エラーは読める長さ(7秒)残す */
 .toast.success { background: var(--success); color: white; }
 .toast.error { background: var(--danger); color: white; }
 .toast.info { background: #333; color: white; }
@@ -595,6 +596,20 @@ textarea { resize: vertical; min-height: 60px; }
       <button type="button" id="btnEditPdf" class="btn-view" style="flex:1;padding:14px;border-radius:var(--radius);border:1.5px solid var(--primary);background:white;color:var(--primary);font-weight:700;cursor:pointer;font-family:inherit">📥 PDF</button>
     </div>
     <button class="btn-close-modal" onclick="closeEditModal()">閉じる</button>
+  </div>
+</div>
+
+<!-- 承認の確認モーダル（2026-12-15: ブラウザの小窓(prompt)を使わない。パスワード欄は APPROVE_REQUIRE_PASSWORD=true のときだけ表示） -->
+<div class="modal-overlay" id="approveModal">
+  <div class="modal" style="max-width:460px">
+    <h2 style="color:var(--primary)">✅ この発注書を承認しますか？</h2>
+    <div id="approveModalBody" style="font-size:14px;line-height:1.9;margin:8px 0 12px"></div>
+    <div id="approvePwWrap" style="display:none;margin-bottom:12px">
+      <div class="field-label">承認パスワード</div>
+      <input type="password" id="approvePw" autocomplete="off" style="width:100%;padding:10px;border:1.5px solid #dadce0;border-radius:8px;font-size:15px;font-family:inherit">
+    </div>
+    <button type="button" class="btn-confirm" id="approveConfirmBtn" onclick="confirmApproveByUI()">✅ 承認する</button>
+    <button type="button" class="btn-close-modal" onclick="closeApproveModal()">❌ やめる</button>
   </div>
 </div>
 
@@ -1824,24 +1839,53 @@ async function undoLastSend() {
   }
 }
 
-// 画面UI経由の承認（パスワード必須）
-async function approveByUI(id, orderNo) {
-  const password = prompt('注文No. ' + orderNo + ' を承認します。\n\n承認パスワードを入力してください:');
-  if (password === null) return; // キャンセル
-  if (!password.trim()) { showToast('パスワードを入力してください', 'error'); return; }
-
-  showToast('承認処理中...', 'info');
+// 画面UI経由の承認
+// 2026-12-15: ブラウザの prompt() をやめ、画面内の確認モーダルで承認する（小窓が出ない環境でも押せる）。
+//   パスワードは APPROVE_REQUIRE_PASSWORD=true のときだけ求める（Code.gs の UI_APPROVAL_REQUIRE_PASSWORD と揃える）。
+//   井上さん「一旦パスワードなしでもよい」→ false
+const APPROVE_REQUIRE_PASSWORD = false;
+let _approveTarget = null;
+function approveByUI(id, orderNo) {
+  _approveTarget = { id: id, orderNo: orderNo || '' };
+  const o = (_orderListCache || []).find(x => x.id === id) || {};
+  document.getElementById('approveModalBody').innerHTML =
+    '<div><strong>注文No.</strong> ' + _esc(_approveTarget.orderNo) + '</div>' +
+    (o.supplier ? '<div><strong>仕入先:</strong> ' + _esc(o.supplier) + '</div>' : '') +
+    (o.siteName ? '<div><strong>現場:</strong> ' + _esc(o.siteName) + '</div>' : '') +
+    (o.orderer ? '<div><strong>システム入力者:</strong> ' + _esc(o.orderer) + '</div>' : '') +
+    '<div><strong>合計:</strong> ¥' + Number(o.total || 0).toLocaleString() + '</div>';
+  document.getElementById('approvePwWrap').style.display = APPROVE_REQUIRE_PASSWORD ? 'block' : 'none';
+  document.getElementById('approvePw').value = '';
+  const btn = document.getElementById('approveConfirmBtn');
+  btn.disabled = false; btn.textContent = '✅ 承認する';
+  document.getElementById('approveModal').classList.add('active');
+  if (APPROVE_REQUIRE_PASSWORD) setTimeout(() => document.getElementById('approvePw').focus(), 50);
+}
+function closeApproveModal() {
+  document.getElementById('approveModal').classList.remove('active');
+  _approveTarget = null;
+}
+async function confirmApproveByUI() {
+  if (!_approveTarget) return;
+  const id = _approveTarget.id;
+  const password = APPROVE_REQUIRE_PASSWORD ? document.getElementById('approvePw').value : '';
+  if (APPROVE_REQUIRE_PASSWORD && !password.trim()) { showToast('パスワードを入力してください', 'error'); return; }
+  const btn = document.getElementById('approveConfirmBtn');
+  btn.disabled = true; btn.textContent = '承認処理中...';
   try {
-    const res = await fetch(GAS_URL + '?action=approveByUI&id=' + encodeURIComponent(id) + '&password=' + encodeURIComponent(password));
+    const res = await fetch(GAS_URL + '?action=approveByUI&id=' + encodeURIComponent(id) + (password ? '&password=' + encodeURIComponent(password) : ''));
     const data = await res.json();
     if (data.success) {
+      closeApproveModal();
       showToast('✅ 承認完了: 注文No.' + data.orderNo, 'success');
       loadAllLists(); // 一覧を再読み込み
     } else {
       showToast('❌ ' + (data.error || '承認失敗'), 'error');
+      btn.disabled = false; btn.textContent = '✅ 承認する';
     }
   } catch (err) {
-    showToast('エラー: ' + err.message, 'error');
+    showToast('エラー: 承認の通信に失敗しました。もう一度「承認する」を押してください（' + err.message + '）', 'error');
+    btn.disabled = false; btn.textContent = '✅ 承認する';
   }
 }
 
@@ -2865,7 +2909,7 @@ function showToast(msg, type) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.className = 'toast show ' + (type || 'info');
-  setTimeout(() => t.className = 'toast', 3000);
+  setTimeout(() => t.className = 'toast', type === 'error' ? 7000 : 3000); // 2026-12-15: エラーは7秒
 }
 </script>
 </body>
