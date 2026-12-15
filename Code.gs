@@ -104,7 +104,9 @@ var STAFF_EMAILS = {
   // 2026-06-04 管理職3名(原田部長/亀谷常務/井上将吾)を注文者にも追加。岩崎店長は既存の岩﨑と同一人物のため注文者には追加せず。本人へ承認/却下通知を直送するためのメアド
   '原田部長': 'harada@i-pro.co.jp',
   '亀谷常務': 'kametani@i-pro.co.jp',
-  '井上将吾': 's.inoue.ipro@gmail.com'
+  '井上将吾': 's.inoue.ipro@gmail.com',
+  // 2026-12-15 新入社員 月成さん（井上さん指示・メアドは井上さんから）。★ index.html の STAFF / STAFF_EMAILS にも同時追加済み
+  '月成': 'tsukinari@i-pro.co.jp'
 };
 
 // ★ 発注者(orderPerson) 名前→メアド対応表 (2026-06-05)
